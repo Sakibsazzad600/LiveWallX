@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/lwx-common", "crates/lwx-engine", "crates/lwx-studio"]
+members = ["crates/lwx-common", "crates/lwx-engine", "crates/lwx-scene", "crates/lwx-studio"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["Sakib"]

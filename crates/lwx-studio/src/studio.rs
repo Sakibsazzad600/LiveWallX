@@ -53,6 +53,11 @@ pub struct Studio {
     scripts: Scripts,
     pub welcome: bool,
     pub editor: crate::pages::editor::EditorState,
+    pub watcher: crate::importer::Watcher,
+    /// Compatibility of Wallpaper Engine scenes, by wallpaper id.
+    pub compat: std::collections::HashMap<String, lwx_scene::analyze::Compat>,
+    compat_rx: Option<Receiver<(String, lwx_scene::analyze::Compat)>>,
+    pub show_unsupported: bool,
 }
 
 impl Studio {
@@ -83,6 +88,10 @@ impl Studio {
             apps_cache: None,
             scripts: Scripts::default(),
             editor: Default::default(),
+            watcher: crate::importer::Watcher::new(),
+            compat: Default::default(),
+            compat_rx: None,
+            show_unsupported: false,
         };
         s.rescan(&cc.egui_ctx);
         s
@@ -343,9 +352,54 @@ impl eframe::App for Studio {
                     self.scripts = sc;
                     theme::install_fonts(ctx, sc);
                 }
+                // Check Wallpaper Engine scenes in the background (badges).
+                let scenes: Vec<(String, std::path::PathBuf)> = r
+                    .wallpapers
+                    .iter()
+                    .filter(|w| w.kind == Kind::WeScene && !self.compat.contains_key(&w.id))
+                    .map(|w| (w.id.clone(), w.file.clone()))
+                    .collect();
+                if !scenes.is_empty() {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let c = ctx.clone();
+                    std::thread::spawn(move || {
+                        for (id, f) in scenes {
+                            if tx.send((id, lwx_scene::analyze::analyze(&f))).is_err() {
+                                break;
+                            }
+                        }
+                        c.request_repaint();
+                    });
+                    self.compat_rx = Some(rx);
+                }
                 self.scan = r;
                 self.scanning = None;
             }
+        }
+        if let Some(rx) = &self.compat_rx {
+            while let Ok((id, c)) = rx.try_recv() {
+                self.compat.insert(id, c);
+            }
+        }
+        // New wallpapers pasted into library folders / zips to extract.
+        let folders = self.cfg.library_folders.clone();
+        self.watcher.poll(&folders, ctx);
+        let mut rescan = false;
+        while let Ok(ev) = self.watcher.rx.try_recv() {
+            match ev {
+                crate::importer::Event::Changed => rescan = true,
+                crate::importer::Event::Info(m) => self.toast(m),
+                crate::importer::Event::Error(m) => self.toast_err(m),
+            }
+        }
+        // Drag & drop onto the window.
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+        if !dropped.is_empty() {
+            self.toast(format!("Adding {} item(s)…", dropped.len()));
+            self.watcher.import(dropped, ctx);
+        }
+        if rescan && !self.is_scanning() {
+            self.rescan(ctx);
         }
         if self.save_at.is_some_and(|t| Instant::now() >= t) {
             self.save_now();

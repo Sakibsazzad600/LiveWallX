@@ -1,8 +1,8 @@
 # LiveWallX
 
-Live wallpapers for Windows 10 / 11, written in Rust for very low RAM use.
-Plays your Wallpaper Engine **video** and **web** wallpapers (workshop folders work as-is),
-plain videos / GIFs / images, and scenes you make yourself in the built-in editor.
+Live wallpapers for Windows 10 / 11, written in Rust for very low RAM and VRAM use.
+Plays Wallpaper Engine **scene**, **video** and **web** wallpapers (workshop folders work as-is,
+no Wallpaper Engine needed), plain videos / GIFs / images, and scenes you make in the built-in editor.
 
 ## Features
 
@@ -14,13 +14,27 @@ plain videos / GIFs / images, and scenes you make yourself in the built-in edito
   `wallpaperRegisterAudioListener` (128-band audio), media listener stubs
 - Images with fit / align / brightness / contrast / saturation / gamma / mirror
 - LiveWallX scenes (made in the editor)
+- **Wallpaper Engine scenes (`scene.pkg`)** with our own OpenGL renderer:
+  - reads PKG packages and TEX textures (RGBA/RG/R8, DXT1/3/5, LZ4, PNG/JPEG, sprite sheets)
+  - runs the wallpaper's own effect shaders (translated to GLSL 3.3, multi-pass, FBOs)
+  - particles (emitters, initializers, operators, sprite sheets, trails, rain-on-glass refraction)
+  - text layers with the wallpaper's fonts, solid & compose layers, bloom, camera parallax
+  - SceneScript (QuickJS): clocks, dates, clicks, layers, user properties, localStorage, timers
+  - "now playing" media info for music widgets, audio-reactive shaders and scripts, sound layers
+  - not yet: puppet (skeletal) animation and 3D models (shown still / skipped; marked "Partial")
 - Reads Wallpaper Engine `project.json`: title, preview, tags, user properties
-- Scene (`.pkg`) and application (`.exe`) workshop items are skipped
+- Application (`.exe`) workshop items are skipped
 
 **Monitors**
 - Different wallpaper per monitor, same on all, or one wallpaper spanned across all
 - Profiles (save a setup, switch from the tray)
 - Handles monitor plug/unplug, DPI changes and Explorer restarts
+
+**Memory**
+- Scene textures are shrunk to the screen size and GPU-compressed (BC1/BC3, cached on disk)
+- Effect buffers are capped to the screen size and shared between layers
+- Measured at 1080p: about 43–49 MB VRAM for the test scenes; paused wallpapers use no GPU time,
+  long pauses unload everything
 
 **Performance**
 - Pause / stop / mute automatically when: a game or app is fullscreen, an app is maximized,
@@ -32,6 +46,9 @@ plain videos / GIFs / images, and scenes you make yourself in the built-in edito
 - FPS limit for web/scene wallpapers, low-quality mode for weak GPUs
 
 **Library & playlists**
+- `Documents\LiveWallX\Wallpapers`: paste downloaded wallpaper folders or **.zip** files there and they
+  appear automatically (zips are extracted). You can also drag & drop onto the window.
+- Compatibility badge for scenes (Full / Partial) with what is missing
 - Folder scanning, thumbnails, search, filter by type/tag, sort, favorites
 - Per-wallpaper settings with live preview: fit, position, speed, volume, colors
 - Wallpaper Engine property editor (colors, sliders, checkboxes, combos, text)
@@ -56,8 +73,9 @@ plain videos / GIFs / images, and scenes you make yourself in the built-in edito
 
 ## Install
 
-Download the zip from **Actions → latest build → Artifacts** (or Releases), unzip, run `Install.cmd`.
-See `packaging/README.txt` for details.
+Download **LiveWallX-Setup** from **Actions → latest build → Artifacts** (or from Releases) and run it.
+It installs for your user (no admin), adds Start menu / desktop shortcuts and an entry in
+*Apps & features* for uninstalling. A portable zip is available too.
 
 Requirements: Windows 10 1809+ or Windows 11, x64. WebView2 Runtime (built into Windows 11
 and current Windows 10) for web/scene wallpapers.
@@ -88,6 +106,7 @@ LiveWallX.exe (engine, ~1.3 MB)            LiveWallXStudio.exe (UI, only while o
 | Crate | What |
 |---|---|
 | `crates/lwx-common` | config, library scan, `project.json`, scene format, IPC |
+| `crates/lwx-scene` | Wallpaper Engine scene renderer (PKG, TEX, shaders, particles, text, SceneScript) |
 | `crates/lwx-engine` | the background engine (`LiveWallX.exe`) |
 | `crates/lwx-studio` | the UI (`LiveWallXStudio.exe`, egui) |
 | `runtime/scene` | scene player (HTML canvas) |

@@ -4,6 +4,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod engine;
+mod importer;
 mod pages;
 mod studio;
 mod theme;
@@ -16,6 +17,7 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     // Start the engine if it isn't running (Studio is useless without it).
+    let _ = std::fs::create_dir_all(lwx_common::paths::wallpapers_dir());
     if !engine::is_running() {
         engine::start();
     }
@@ -23,7 +25,8 @@ fn main() -> eframe::Result {
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title(studio::WINDOW_TITLE)
         .with_inner_size([1180.0, 760.0])
-        .with_min_inner_size([860.0, 540.0]);
+        .with_min_inner_size([860.0, 540.0])
+        .with_drag_and_drop(true);
     if let Some(i) = icon {
         viewport = viewport.with_icon(std::sync::Arc::new(i));
     }

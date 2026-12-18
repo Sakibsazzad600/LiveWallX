@@ -13,6 +13,8 @@ lwx-common = { path = "../lwx-common" }
 serde_json = "1"
 libloading = "0.9"
 raw-window-handle = "0.6"
+lwx-scene = { path = "../lwx-scene" }
+glow = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 wry = { version = "0.58", default-features = false }
@@ -44,6 +46,10 @@ windows = { version = "0.62", features = [
     "Win32_Devices_Properties",
     "Win32_System_DataExchange",
     "Win32_System_Ole",
+    "Win32_Graphics_OpenGL",
+    "Media_Control",
+    "Foundation",
+    "Storage_Streams",
 ] }
 
 [build-dependencies]

@@ -41,7 +41,7 @@ fn toolbar(s: &mut Studio, ui: &mut egui::Ui, ctx: &egui::Context) {
             .selected_text(s.kind_filter.map(|k| k.label()).unwrap_or("All types"))
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut s.kind_filter, None, "All types");
-                for k in [Kind::Video, Kind::Web, Kind::Image, Kind::Scene] {
+                for k in [Kind::Video, Kind::Web, Kind::WeScene, Kind::Image, Kind::Scene] {
                     ui.selectable_value(&mut s.kind_filter, Some(k), k.label());
                 }
             });
@@ -82,7 +82,38 @@ fn toolbar(s: &mut Studio, ui: &mut egui::Ui, ctx: &egui::Context) {
                 }
             }
         }
+        if ui
+            .button("📂 Wallpapers folder")
+            .on_hover_text("Paste downloaded wallpapers (folders or .zip) here — they show up automatically.\nYou can also drag them onto this window.")
+            .clicked()
+        {
+            let d = lwx_common::paths::wallpapers_dir();
+            let _ = std::fs::create_dir_all(&d);
+            crate::win::reveal(&d);
+        }
+        if !s.scan.unsupported.is_empty() {
+            let label = format!("⚠ {} not supported", s.scan.unsupported.len());
+            ui.toggle_value(&mut s.show_unsupported, RichText::new(label).color(theme::WARN));
+        }
     });
+    if s.show_unsupported {
+        let mut open = true;
+        let list = s.scan.unsupported.clone();
+        egui::Window::new("Not supported").open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                for (p, why) in &list {
+                    ui.horizontal(|ui| {
+                        if ui.small_button("📂").clicked() {
+                            crate::win::reveal(p);
+                        }
+                        ui.label(p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                        ui.label(RichText::new(why).color(theme::MUTED));
+                    });
+                }
+            });
+        });
+        s.show_unsupported = open;
+    }
 }
 
 fn grid(s: &mut Studio, ui: &mut egui::Ui) {
@@ -169,6 +200,7 @@ fn wallpaper_card(s: &mut Studio, ui: &mut egui::Ui, w: &Wallpaper, playing: boo
             Kind::Web => "🌐",
             Kind::Image => "🖼",
             Kind::Scene => "✨",
+            Kind::WeScene => "🎨",
         };
         p.text(img_rect.center(), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(30.0), theme::MUTED);
     }
@@ -182,6 +214,11 @@ fn wallpaper_card(s: &mut Studio, ui: &mut egui::Ui, w: &Wallpaper, playing: boo
     badge(&p, img_rect.min + Vec2::new(6.0, 6.0), w.kind.label(), Color32::from_black_alpha(170));
     if playing {
         badge(&p, img_rect.right_top() + Vec2::new(-62.0, 6.0), "▶ Playing", theme::ACCENT);
+    }
+    if let Some(c) = s.compat.get(&w.id) {
+        if c.level != lwx_scene::analyze::Level::Full {
+            badge(&p, img_rect.left_bottom() + Vec2::new(6.0, -22.0), "Partial", Color32::from_rgb(160, 110, 20));
+        }
     }
     if s.cfg.wallpapers.get(&w.id).is_some_and(|x| x.favorite) {
         p.text(img_rect.left_bottom() + Vec2::new(8.0, -8.0), egui::Align2::LEFT_BOTTOM, "★", egui::FontId::proportional(16.0), theme::WARN);
@@ -269,6 +306,22 @@ fn details(s: &mut Studio, ui: &mut egui::Ui) {
         });
         if !w.description.is_empty() {
             ui.label(RichText::new(strip(&w.description)).color(theme::MUTED).size(12.0));
+        }
+        if w.kind == Kind::WeScene {
+            match s.compat.get(&w.id) {
+                Some(c) if c.level == lwx_scene::analyze::Level::Full => {
+                    ui.label(RichText::new("✔ Fully supported").color(theme::OK));
+                }
+                Some(c) => {
+                    ui.label(RichText::new(if c.level == lwx_scene::analyze::Level::Partial { "◐ Partly supported" } else { "✖ Can't be played" }).color(theme::WARN));
+                    for n in &c.notes {
+                        ui.label(RichText::new(format!("• {n}")).color(theme::MUTED).size(12.0));
+                    }
+                }
+                None => {
+                    ui.label(RichText::new("Checking compatibility…").color(theme::MUTED));
+                }
+            }
         }
 
         section(ui, "Apply");

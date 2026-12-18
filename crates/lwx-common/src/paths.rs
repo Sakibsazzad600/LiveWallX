@@ -20,6 +20,16 @@ pub fn log_path() -> PathBuf {
     app_dir().join("engine.log")
 }
 
+/// The default place to put downloaded wallpapers (always in the library):
+/// `Documents\LiveWallX\Wallpapers`.
+pub fn wallpapers_dir() -> PathBuf {
+    dirs::document_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(crate::APP_NAME)
+        .join("Wallpapers")
+}
+
 /// Folder where Studio saves wallpapers made in the editor.
 pub fn creations_dir() -> PathBuf {
     app_dir().join("Creations")

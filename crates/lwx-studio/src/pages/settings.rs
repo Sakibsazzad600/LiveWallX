@@ -75,6 +75,24 @@ pub fn show(s: &mut Studio, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui.label("FPS limit for web & scene wallpapers");
                 changed |= ui.add(egui::Slider::new(&mut g.fps_limit, 10..=144)).changed();
             });
+            ui.horizontal(|ui| {
+                ui.label("Scene texture quality");
+                let cur = g.texture_quality.clone();
+                let label = |m: &str| match m {
+                    "full" => "Full (original size, more VRAM)",
+                    "low" => "Low (half size, weak GPUs)",
+                    _ => "Screen (recommended)",
+                };
+                egui::ComboBox::from_id_salt("tq").selected_text(label(&cur)).show_ui(ui, |ui| {
+                    for m in ["screen", "full", "low"] {
+                        if ui.selectable_label(cur == m, label(m)).clicked() {
+                            g.texture_quality = m.into();
+                            changed = true;
+                        }
+                    }
+                });
+            });
+            changed |= ui.checkbox(&mut g.compress_textures, "Compress scene textures on the GPU (≈4–8× less VRAM)").changed();
             changed |= ui.checkbox(&mut g.mouse_input, "Mouse interaction with web/scene wallpapers").changed();
             changed |= ui.checkbox(&mut g.audio_capture, "Audio-reactive wallpapers (listen to system sound)").changed();
         });

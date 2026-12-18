@@ -13,6 +13,8 @@ pub enum Kind {
     Web,
     /// Made with the LiveWallX editor (`scene.lwx.json`).
     Scene,
+    /// Wallpaper Engine scene (`scene.pkg` / `scene.json`).
+    WeScene,
 }
 
 impl Kind {
@@ -21,7 +23,8 @@ impl Kind {
             Kind::Video => "Video",
             Kind::Image => "Image",
             Kind::Web => "Web",
-            Kind::Scene => "Scene",
+            Kind::Scene => "Creation",
+            Kind::WeScene => "Scene",
         }
     }
 }
@@ -129,10 +132,11 @@ pub fn scan(folders: &[PathBuf]) -> ScanResult {
     for f in folders {
         scan_dir(f, 0, &mut out);
     }
-    // Also include the user's own editor creations.
-    let creations = crate::paths::creations_dir();
-    if creations.is_dir() && !folders.iter().any(|f| f == &creations) {
-        scan_dir(&creations, 0, &mut out);
+    // Always include the default Wallpapers folder and the editor creations.
+    for extra in [crate::paths::wallpapers_dir(), crate::paths::creations_dir()] {
+        if extra.is_dir() && !folders.iter().any(|f| f == &extra) {
+            scan_dir(&extra, 0, &mut out);
+        }
     }
     out.wallpapers
         .sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
@@ -294,14 +298,23 @@ pub fn parse_project(dir: &Path, project: &Path) -> Result<Option<Wallpaper>, St
     let kind = match ty.as_str() {
         "video" => Kind::Video,
         "web" => Kind::Web,
-        "scene" => return Err("Scene (.pkg) wallpapers are not supported".into()),
+        "scene" => {
+            let pkg = dir.join("scene.pkg");
+            let json = dir.join("scene.json");
+            if !pkg.is_file() && !json.is_file() {
+                return Err("scene.pkg is missing".into());
+            }
+            Kind::WeScene
+        }
         "application" => return Err("Application (.exe) wallpapers are not supported".into()),
         _ => match kind_of_file(&file) {
             Some(k) => k,
             None => return Err(format!("unknown wallpaper type '{ty}'")),
         },
     };
-    let file = if file_name.is_empty() || !file.is_file() {
+    let file = if kind == Kind::WeScene {
+        if dir.join("scene.pkg").is_file() { dir.join("scene.pkg") } else { dir.join("scene.json") }
+    } else if file_name.is_empty() || !file.is_file() {
         // Try to recover: first playable file in the folder.
         let want: &[&str] = match kind {
             Kind::Web => &["html", "htm"],
@@ -523,6 +536,10 @@ mod tests {
         let scene = root.join("431960").join("999");
         std::fs::create_dir_all(&scene).unwrap();
         std::fs::write(scene.join("project.json"), r#"{"title":"S","type":"scene","file":"scene.json"}"#).unwrap();
+        std::fs::write(scene.join("scene.pkg"), b"PKG").unwrap();
+        let app = root.join("431960").join("1000");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("project.json"), r#"{"title":"A","type":"application","file":"a.exe"}"#).unwrap();
         let web = root.join("web1");
         std::fs::create_dir_all(&web).unwrap();
         std::fs::write(web.join("index.html"), "<html></html>").unwrap();
@@ -533,6 +550,7 @@ mod tests {
         assert!(titles.contains(&("Rain City", Kind::Video)), "{titles:?}");
         assert!(titles.contains(&("web1", Kind::Web)));
         assert!(titles.contains(&("loop", Kind::Video)));
+        assert!(titles.contains(&("S", Kind::WeScene)));
         assert_eq!(r.unsupported.len(), 1);
         let rain = r.wallpapers.iter().find(|w| w.title == "Rain City").unwrap();
         assert_eq!(rain.workshop_id.as_deref(), Some("123456"));

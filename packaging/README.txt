@@ -13,8 +13,9 @@ video wallpaper is played (or run tools\get-mpv.ps1).
 
 Use
 ---
-* LiveWallX opens its window (Studio) the first time. Add your wallpaper folder,
-  e.g. your Wallpaper Engine workshop folder:
+* Put downloaded wallpapers (folders or .zip files) into Documents\LiveWallX\Wallpapers
+  - they appear in the library by themselves. Or drag them onto the LiveWallX window.
+* You can also add other folders, e.g. your Wallpaper Engine workshop folder:
   ...\Steam\steamapps\workshop\content\431960
 * Double-click a wallpaper to set it. Right-click for more options.
 * Closing the window does NOT stop the wallpaper. Use the tray icon to pause,

@@ -13,6 +13,8 @@ lwx-common = { path = "../lwx-common" }
 serde_json = "1"
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+lwx-scene = { version = "0.1.0", path = "../lwx-scene" }
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

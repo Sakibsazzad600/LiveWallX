@@ -118,6 +118,15 @@ unsafe extern "C" fn wakeup(data: *mut c_void) {
 impl Mpv {
     /// Create a player that renders into `wid`. `options` are mpv options set before init.
     pub fn new(wid: isize, notify_hwnd: isize, options: &[(&str, String)]) -> Result<Mpv, String> {
+        Self::create(Some(wid), notify_hwnd, options)
+    }
+
+    /// Audio-only player (sound layers of scenes).
+    pub fn new_audio(notify_hwnd: isize, options: &[(&str, String)]) -> Result<Mpv, String> {
+        Self::create(None, notify_hwnd, options)
+    }
+
+    fn create(wid: Option<isize>, notify_hwnd: isize, options: &[(&str, String)]) -> Result<Mpv, String> {
         let l = lib()?;
         unsafe {
             let ctx = (l.create)();
@@ -125,7 +134,16 @@ impl Mpv {
                 return Err("mpv_create failed".into());
             }
             let m = Mpv { ctx };
-            m.opt("wid", &wid.to_string());
+            match wid {
+                Some(w) => {
+                    m.opt("wid", &w.to_string());
+                }
+                None => {
+                    m.opt("vid", "no");
+                    m.opt("vo", "null");
+                    m.opt("force-window", "no");
+                }
+            }
             for (k, v) in options {
                 let r = m.opt(k, v);
                 if r < 0 {

@@ -83,6 +83,10 @@ pub struct General {
     pub audio_capture: bool,
     /// Show the tray icon.
     pub tray_icon: bool,
+    /// Texture resolution for scene wallpapers: "screen" (default), "full", "low".
+    pub texture_quality: String,
+    /// Keep big scene textures GPU-compressed (BC1/BC3): ~4-8x less VRAM.
+    pub compress_textures: bool,
     /// How wallpapers are attached behind the icons: "auto", "legacy",
     /// "raised" (Windows 11 24H2+) or "raised_layered". Only change if nothing shows.
     pub desktop_mode: String,
@@ -101,6 +105,8 @@ impl Default for General {
             mouse_input: true,
             audio_capture: true,
             tray_icon: true,
+            texture_quality: "screen".into(),
+            compress_textures: true,
             desktop_mode: "auto".into(),
         }
     }

@@ -30,13 +30,15 @@ enum Player {
     Video(Mpv),
     Image,
     Web(WebPlayer),
+    /// Wallpaper Engine scene + its sound layers.
+    Scene(Box<super::scene::ScenePlayer>, Vec<Mpv>),
     /// Stopped: a still frame is painted on the host.
     Frozen,
 }
 
 impl Player {
     fn is_live(&self) -> bool {
-        matches!(self, Player::Video(_) | Player::Web(_))
+        matches!(self, Player::Video(_) | Player::Web(_) | Player::Scene(..))
     }
 }
 
@@ -61,6 +63,8 @@ struct Slot {
     paused_since: Option<Instant>,
     web_id: u64,
     error: Option<String>,
+    /// Settings the current scene was loaded with (reload when they change).
+    scene_key: String,
 }
 
 struct Cursor {
@@ -105,6 +109,9 @@ pub struct App {
     library_cache: Option<(Instant, Vec<Wallpaper>)>,
     mouse_timer: bool,
     audio_timer: bool,
+    shared: super::scene::Shared,
+    media_watch: Option<super::media::MediaWatcher>,
+    mouse_down: bool,
 }
 
 const FRAMES_DIR: &str = "frames";
@@ -144,6 +151,9 @@ impl App {
             library_cache: None,
             mouse_timer: false,
             audio_timer: false,
+            shared: Default::default(),
+            media_watch: None,
+            mouse_down: false,
         };
         app.apply_system_settings();
         if first_run || app.cfg.library_folders.is_empty() && app.cfg.monitors.is_empty() && !autostarted {
@@ -266,6 +276,7 @@ impl App {
                 paused_since: None,
                 web_id: 0,
                 error: None,
+                scene_key: String::new(),
             });
         }
         for i in 0..self.slots.len() {
@@ -469,6 +480,28 @@ impl App {
                 }
                 Player::Image
             }
+            Kind::WeScene => {
+                let g = &self.cfg.general;
+                let quality = match g.texture_quality.as_str() {
+                    "full" => lwx_scene::Quality::Full,
+                    "low" => lwx_scene::Quality::Low,
+                    _ => lwx_scene::Quality::Screen,
+                };
+                let spec = super::scene::SceneSpec {
+                    path: w.file.clone(),
+                    width: host.width,
+                    height: host.height,
+                    fps: g.fps_limit,
+                    quality,
+                    compress: g.compress_textures,
+                    user: library::effective_properties(w, &s.properties),
+                    paused: action >= Action::Pause,
+                };
+                self.slots[i].scene_key = scene_key(&self.cfg, s);
+                // Keep the preview visible until the first frame replaces it.
+                self.show_preview(host, w, s);
+                Player::Scene(Box::new(super::scene::ScenePlayer::new(host.hwnd, spec, self.shared.clone())), vec![])
+            }
             Kind::Web | Kind::Scene => {
                 let id = self.next_id;
                 self.next_id += 1;
@@ -592,6 +625,18 @@ impl App {
             Player::Web(p) => {
                 p.set_properties(&serde_json::Value::Object(library::effective_properties(&w, &s.properties)));
                 p.set_fps(fps);
+            }
+            Player::Scene(p, sounds) => {
+                p.send(super::scene::Msg::Fps(fps));
+                for m in sounds.iter() {
+                    m.set("volume", &format!("{}", (vol * 100.0).round()));
+                }
+                // Property / quality changes need a reload of the scene.
+                if slot.scene_key != scene_key(&self.cfg, &s) {
+                    slot.muted = None;
+                    self.start(i, w);
+                    return;
+                }
             }
             _ => {}
         }
@@ -763,6 +808,18 @@ impl App {
                     p.set_audio(vol, muted);
                 }
             }
+            Player::Scene(p, sounds) => {
+                p.set_paused(paused);
+                for m in sounds.iter() {
+                    if prev != a || slot.muted.is_none() {
+                        m.set("pause", if paused { "yes" } else { "no" });
+                    }
+                    if slot.muted != Some(muted) {
+                        m.set("mute", if muted { "yes" } else { "no" });
+                        m.set("volume", &format!("{}", (vol * 100.0).round()));
+                    }
+                }
+            }
             _ => {}
         }
         slot.muted = Some(muted);
@@ -831,9 +888,61 @@ impl App {
                 s.old = None;
             }
         }
+        self.poll_scenes();
         // Errors from players.
         if let Some(e) = self.slots.iter().find_map(|s| s.error.clone()) {
             self.last_error = Some(e);
+        }
+    }
+
+    /// Finish loading scenes: start their sound layers, report errors.
+    fn poll_scenes(&mut self) {
+        let mpv_ok = mpv::available();
+        let notify = self.hwnd.0 as isize;
+        let mut changed = false;
+        for s in &mut self.slots {
+            let Player::Scene(p, sounds) = &mut s.player else { continue };
+            let was_loaded = p.loaded.is_some();
+            p.poll();
+            if let Some(e) = p.error.take() {
+                log!("scene failed: {e}");
+                s.error = Some(format!("Scene can't be shown: {e}"));
+                s.old = None;
+                continue;
+            }
+            if !was_loaded {
+                if let Some(l) = &p.loaded {
+                    changed = true;
+                    s.old = None;
+                    s.host.set_picture(None);
+                    if mpv_ok {
+                        for (bytes, ext, vol, looping) in &l.sounds {
+                            let file = cache_sound(bytes, ext);
+                            let opts: Vec<(&str, String)> = vec![
+                                ("loop-file", if *looping { "inf".into() } else { "no".into() }),
+                                ("volume", format!("{}", (vol * 100.0).round())),
+                                ("mute", "yes".into()),
+                                ("pause", "yes".into()),
+                                ("config", "no".into()),
+                                ("terminal", "no".into()),
+                                ("audio-client-name", "LiveWallX".into()),
+                            ];
+                            if let (Some(f), Ok(m)) = (file, Mpv::new_audio(notify, &opts)) {
+                                m.load(&f);
+                                sounds.push(m);
+                            }
+                        }
+                    }
+                    s.muted = None; // apply mute/pause to the new sounds
+                    if !l.warnings.is_empty() {
+                        s.error = Some(format!("Partly supported: {}", l.warnings.first().cloned().unwrap_or_default()));
+                    }
+                }
+            }
+        }
+        if changed {
+            self.evaluate();
+            self.update_input_hooks();
         }
     }
 
@@ -990,7 +1099,7 @@ impl App {
 
     /// Start/stop the mouse hook and audio capture depending on what is showing.
     fn update_input_hooks(&mut self) {
-        let active_web = |s: &Slot| matches!(s.player, Player::Web(_)) && s.action < Action::Pause;
+        let active_web = |s: &Slot| matches!(s.player, Player::Web(_) | Player::Scene(..)) && s.action < Action::Pause;
         let want_mouse = self.cfg.general.mouse_input && self.slots.iter().any(active_web);
         if want_mouse && self.hook.is_none() {
             self.hook = mouse::Hook::install(self.hwnd);
@@ -1009,7 +1118,27 @@ impl App {
         }
 
         let want_audio = self.cfg.general.audio_capture
-            && self.slots.iter().any(|s| s.action < Action::Pause && matches!(&s.player, Player::Web(p) if p.wants_audio));
+            && self.slots.iter().any(|s| {
+                s.action < Action::Pause
+                    && match &s.player {
+                        Player::Web(p) => p.wants_audio,
+                        Player::Scene(p, _) => p.loaded.as_ref().is_some_and(|l| l.wants_audio),
+                        _ => false,
+                    }
+            });
+        let want_media = self.slots.iter().any(|s| {
+            s.action < Action::Pause
+                && match &s.player {
+                    Player::Web(p) => p.wants_media,
+                    Player::Scene(p, _) => p.loaded.as_ref().is_some_and(|l| l.wants_media),
+                    _ => false,
+                }
+        });
+        if want_media && self.media_watch.is_none() {
+            self.media_watch = Some(super::media::MediaWatcher::start(self.shared.media.clone()));
+        } else if !want_media && self.media_watch.is_some() {
+            self.media_watch = None;
+        }
         if want_audio && self.capture.is_none() {
             self.capture = Some(Capture::start());
         } else if !want_audio && self.capture.is_some() {
@@ -1030,6 +1159,9 @@ impl App {
     fn audio_frame(&mut self) {
         let Some(c) = &self.capture else { return };
         let bands = c.snapshot();
+        if let Ok(mut a) = self.shared.audio.lock() {
+            *a = bands;
+        }
         let mut js = String::with_capacity(1200);
         js.push_str("window.__lwx&&__lwx.audio([");
         for (i, v) in bands.iter().enumerate() {
@@ -1071,6 +1203,9 @@ impl App {
             if let Player::Web(p) = &s.player {
                 p.eval(&format!("window.__lwx&&__lwx.mouse('move',{},{})", x - s.rect.left, y - s.rect.top));
             }
+            if let Player::Scene(p, _) = &s.player {
+                p.send(super::scene::Msg::Mouse(norm(&s.rect, x, y), self.mouse_down));
+            }
         }
     }
 
@@ -1081,10 +1216,20 @@ impl App {
                 mouse::Click::Down(x, y, b) => ("down", x, y, b),
                 mouse::Click::Up(x, y, b) => ("up", x, y, b),
             };
+            if b == 0 {
+                self.mouse_down = kind == "down";
+            }
             if let Some(i) = self.desktop_slot_at(x, y) {
                 let s = &self.slots[i];
                 if let Player::Web(p) = &s.player {
                     p.eval(&format!("window.__lwx&&__lwx.mouse('{kind}',{},{},{b})", x - s.rect.left, y - s.rect.top));
+                }
+                if let Player::Scene(p, _) = &s.player {
+                    let pos = norm(&s.rect, x, y);
+                    p.send(super::scene::Msg::Mouse(pos, self.mouse_down));
+                    if kind == "up" && b == 0 {
+                        p.send(super::scene::Msg::Click(pos));
+                    }
                 }
             }
         }
@@ -1274,6 +1419,31 @@ impl App {
         let st = EngineState { running: false, ..Default::default() };
         st.save();
     }
+}
+
+/// Screen point -> 0..1 inside a slot.
+fn norm(r: &RECT, x: i32, y: i32) -> [f32; 2] {
+    [(x - r.left) as f32 / rect_w(r).max(1) as f32, (y - r.top) as f32 / rect_h(r).max(1) as f32]
+}
+
+/// Settings that require reloading a scene when they change.
+fn scene_key(cfg: &Config, s: &WallpaperSettings) -> String {
+    format!("{}|{}|{}", serde_json::to_string(&s.properties).unwrap_or_default(), cfg.general.texture_quality, cfg.general.compress_textures)
+}
+
+/// Sound files inside scene packages are written once to the cache for mpv.
+fn cache_sound(bytes: &[u8], ext: &str) -> Option<PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.len().hash(&mut h);
+    bytes[..bytes.len().min(65536)].hash(&mut h);
+    let dir = lwx_common::paths::app_dir().join("cache").join("sounds");
+    let f = dir.join(format!("{:016x}.{}", h.finish(), ext.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>()));
+    if !f.is_file() {
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(&f, bytes).ok()?;
+    }
+    Some(f)
 }
 
 /// mpv properties that come from per-wallpaper settings.
