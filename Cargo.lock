@@ -1477,7 +1477,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lwx-common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "serde",
@@ -1486,7 +1486,7 @@ dependencies = [
 
 [[package]]
 name = "lwx-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "embed-resource",
  "glow 0.18.0",
@@ -1501,7 +1501,7 @@ dependencies = [
 
 [[package]]
 name = "lwx-scene"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fontdue",
  "glow 0.18.0",
@@ -1517,7 +1517,7 @@ dependencies = [
 
 [[package]]
 name = "lwx-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "embed-resource",
