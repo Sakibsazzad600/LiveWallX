@@ -1,0 +1,49 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test -p lwx-common
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Download libmpv
+        shell: pwsh
+        run: ./packaging/get-mpv.ps1 -Dest target/release
+
+      - name: Package
+        shell: pwsh
+        run: ./packaging/package.ps1 -Bin target/release -Out dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveWallX-windows-x64
+          path: dist/*.zip
+
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

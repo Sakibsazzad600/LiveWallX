@@ -1,0 +1,32 @@
+[package]
+name = "lwx-studio"
+version.workspace = true
+edition = "2024"
+description = "LiveWallX Studio: library, displays, playlists and settings"
+
+[[bin]]
+name = "LiveWallXStudio"
+path = "src/main.rs"
+
+[dependencies]
+lwx-common = { path = "../lwx-common" }
+serde_json = "1"
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_System_Com",
+    "Win32_System_Threading",
+    "Win32_System_DataExchange",
+    "Win32_Graphics_Gdi",
+    "Win32_System_SystemInformation",
+    "Win32_Security",
+] }
+
+[build-dependencies]
+embed-resource = "3"

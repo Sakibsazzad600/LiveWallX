@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["crates/lwx-common", "crates/lwx-engine", "crates/lwx-studio"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Sakib"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Studio is a UI app; size matters more than speed for it, but keep defaults simple.
+[profile.release.package.lwx-studio]
+opt-level = 2
