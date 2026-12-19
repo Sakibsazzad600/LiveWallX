@@ -146,7 +146,7 @@ pub fn show(s: &mut Studio, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui.label("Desktop attach mode");
                 let cur = g.desktop_mode.clone();
                 egui::ComboBox::from_id_salt("dm").selected_text(dm_label(&cur)).show_ui(ui, |ui| {
-                    for m in ["auto", "legacy", "raised", "raised_layered"] {
+                    for m in ["auto", "workerw_24h2", "raised", "raised_layered", "legacy"] {
                         if ui.selectable_label(cur == m, dm_label(m)).clicked() {
                             g.desktop_mode = m.into();
                             changed = true;
@@ -192,7 +192,8 @@ fn s_toast_later(ui: &mut egui::Ui) {
 fn dm_label(m: &str) -> &'static str {
     match m {
         "legacy" => "Classic (Windows 10 / 11 before 24H2)",
-        "raised" => "Windows 11 24H2+",
+        "workerw_24h2" => "Windows 11 24H2+ (WorkerW)",
+        "raised" => "Windows 11 24H2+ (Progman)",
         "raised_layered" => "Windows 11 24H2+ (compatibility)",
         _ => "Automatic",
     }

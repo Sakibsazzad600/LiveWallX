@@ -21,6 +21,10 @@ pub enum Mode {
     Raised,
     /// 24H2+ with WS_EX_LAYERED host windows (fallback if the plain mode shows nothing).
     RaisedLayered,
+    /// 24H2+: parent = the WorkerW child of Progman (where Windows draws its own
+    /// wallpaper). Progman has no redirection surface on 24H2, so plain child
+    /// windows of Progman are never composed; WorkerW's children are.
+    InWorkerW,
 }
 
 impl Mode {
@@ -29,6 +33,7 @@ impl Mode {
             Mode::Legacy => "workerw",
             Mode::Raised => "progman-24h2",
             Mode::RaisedLayered => "progman-24h2-layered",
+            Mode::InWorkerW => "workerw-24h2",
         }
     }
 }
@@ -51,7 +56,7 @@ impl Desktop {
     pub fn place(&self, host: HWND) {
         unsafe {
             match self.mode {
-                Mode::Legacy => {
+                Mode::Legacy | Mode::InWorkerW => {
                     let _ = SetWindowPos(host, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
                 Mode::Raised | Mode::RaisedLayered => {
@@ -124,11 +129,37 @@ pub fn find(forced: &str) -> Option<Desktop> {
             "legacy" => Mode::Legacy,
             "raised" => Mode::Raised,
             "raised_layered" => Mode::RaisedLayered,
-            _ if raised_detected => Mode::Raised,
+            "workerw_24h2" => Mode::InWorkerW,
+            _ if raised_detected => Mode::InWorkerW,
             _ => Mode::Legacy,
         };
 
+        {
+            let dv = FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), None).unwrap_or_default();
+            let ww = FindWindowExW(Some(progman), None, w!("WorkerW"), None).unwrap_or_default();
+            let exs = |h: HWND| if h.is_invalid() { 0 } else { GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 };
+            log!(
+                "desktop: progman ex=0x{ex:08x} defview={} ex=0x{:08x} child-workerw={} ex=0x{:08x}",
+                !dv.is_invalid(), exs(dv), !ww.is_invalid(), exs(ww)
+            );
+        }
+
         match mode {
+            Mode::InWorkerW => {
+                let defview = FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), None).unwrap_or_default();
+                let mut workerw = HWND::default();
+                for _ in 0..10 {
+                    workerw = FindWindowExW(Some(progman), None, w!("WorkerW"), None).unwrap_or_default();
+                    if !workerw.is_invalid() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                if workerw.is_invalid() {
+                    return Some(Desktop { mode: Mode::Raised, progman, parent: progman, defview, workerw });
+                }
+                Some(Desktop { mode, progman, parent: workerw, defview, workerw })
+            }
             Mode::Raised | Mode::RaisedLayered => {
                 let defview = FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), None).unwrap_or_default();
                 let workerw = FindWindowExW(Some(progman), None, w!("WorkerW"), None).unwrap_or_default();
