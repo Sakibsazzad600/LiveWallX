@@ -258,12 +258,16 @@ fn run(hwnd: HWND, spec: SceneSpec, shared: Shared, rx: Receiver<Msg>, loaded: S
     let mut fps = spec.fps.clamp(5, 240);
     let mut inp = Inputs::default();
     let start = Instant::now();
-    let mut paused_at: Option<Instant> = None;
+    let mut paused_at: Option<Instant> = if paused { Some(start) } else { None };
     let mut paused_total = Duration::ZERO;
+    // Draw at least one frame even when we start paused (a maximized window,
+    // battery, ...), so the desktop never shows an empty/black wallpaper.
+    let mut need_frame = true;
+    let mut first = true;
     let quit = AtomicBool::new(false);
     loop {
         // While paused, block on the channel: zero CPU/GPU.
-        let msg = if paused { rx.recv().ok() } else { rx.try_recv().ok() };
+        let msg = if paused && !need_frame { rx.recv().ok() } else { rx.try_recv().ok() };
         if let Some(m) = msg {
             match m {
                 Msg::Quit => quit.store(true, Ordering::Relaxed),
@@ -274,6 +278,9 @@ fn run(hwnd: HWND, spec: SceneSpec, shared: Shared, rx: Receiver<Msg>, loaded: S
                         if let Some(t) = paused_at.take() {
                             paused_total += t.elapsed();
                         }
+                    }
+                    if p && !paused {
+                        need_frame = true; // keep a fresh still frame on screen
                     }
                     paused = p;
                 }
@@ -289,11 +296,13 @@ fn run(hwnd: HWND, spec: SceneSpec, shared: Shared, rx: Receiver<Msg>, loaded: S
             }
             continue; // drain all messages before drawing
         }
-        if paused {
+        if paused && !need_frame {
             continue;
         }
+        need_frame = false;
         let frame_start = Instant::now();
-        inp.time = (start.elapsed() - paused_total).as_secs_f64();
+        let now = paused_at.unwrap_or_else(Instant::now);
+        inp.time = (now.duration_since(start).saturating_sub(paused_total)).as_secs_f64();
         if let Ok(a) = shared.audio.lock() {
             inp.audio = *a;
         }
@@ -307,6 +316,11 @@ fn run(hwnd: HWND, spec: SceneSpec, shared: Shared, rx: Receiver<Msg>, loaded: S
         renderer.render(&gl, &inp, None);
         inp.clicks.clear();
         win.swap();
+        if first {
+            first = false;
+            let e = unsafe { glow::HasContext::get_error(&gl) };
+            crate::log!("scene: first frame drawn ({}x{}, gl error 0x{e:x}, paused {paused})", spec.width, spec.height);
+        }
         let budget = Duration::from_secs_f64(1.0 / fps as f64);
         if let Some(rest) = budget.checked_sub(frame_start.elapsed()) {
             std::thread::sleep(rest);

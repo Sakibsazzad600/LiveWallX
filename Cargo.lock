@@ -1520,6 +1520,7 @@ name = "lwx-studio"
 version = "0.2.0"
 dependencies = [
  "eframe",
+ "egui",
  "embed-resource",
  "image",
  "lwx-common",

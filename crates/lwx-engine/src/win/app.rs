@@ -111,6 +111,7 @@ pub struct App {
     audio_timer: bool,
     shared: super::scene::Shared,
     media_watch: Option<super::media::MediaWatcher>,
+    maxed_by: Option<String>,
     mouse_down: bool,
 }
 
@@ -153,6 +154,7 @@ impl App {
             audio_timer: false,
             shared: Default::default(),
             media_watch: None,
+            maxed_by: None,
             mouse_down: false,
         };
         app.apply_system_settings();
@@ -834,11 +836,16 @@ impl App {
         r.left <= m.rect.left && r.top <= m.rect.top && r.right >= m.rect.right && r.bottom >= m.rect.bottom
     }
 
-    fn maximized_monitors(&self) -> HashSet<usize> {
+    /// Monitors covered by a real maximized or borderless-fullscreen window.
+    /// Our own windows (engine and Studio), tool windows, click-through overlays
+    /// (GPU/recording overlays, Game Bar…) and untitled helper windows don't count.
+    fn maximized_monitors(&mut self) -> HashSet<usize> {
         struct Ctx<'a> {
             mons: &'a [Monitor],
             out: HashSet<usize>,
             me: u32,
+            fg: HWND,
+            who: Option<String>,
         }
         unsafe extern "system" fn cb(hwnd: HWND, lp: LPARAM) -> BOOL {
             let ctx = unsafe { &mut *(lp.0 as *mut Ctx) };
@@ -847,10 +854,19 @@ impl App {
                     return true.into();
                 }
                 let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-                if ex & WS_EX_TOOLWINDOW.0 != 0 || is_cloaked(hwnd) || desktop::is_shell_window(hwnd) {
+                if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0 | WS_EX_NOACTIVATE.0) != 0
+                    || is_cloaked(hwnd)
+                    || desktop::is_shell_window(hwnd)
+                {
                     return true.into();
                 }
-                if window_pid(hwnd) == ctx.me {
+                let pid = window_pid(hwnd);
+                if pid == ctx.me || process_name(pid).is_some_and(|n| n == "livewallxstudio.exe") {
+                    return true.into();
+                }
+                let mut title = [0u16; 256];
+                let n = GetWindowTextW(hwnd, &mut title);
+                if n <= 0 {
                     return true.into();
                 }
                 let zoomed = IsZoomed(hwnd).as_bool();
@@ -858,16 +874,29 @@ impl App {
                     let r = window_rect(hwnd);
                     let mr = ctx.mons[m].rect;
                     let covers = r.left <= mr.left && r.top <= mr.top && r.right >= mr.right && r.bottom >= mr.bottom;
-                    if zoomed || covers {
+                    // A window that merely covers the screen counts only while it's
+                    // in front (borderless games/players); maximized windows always.
+                    if zoomed || (covers && hwnd == ctx.fg) {
+                        if ctx.who.is_none() {
+                            let t = String::from_utf16_lossy(&title[..n as usize]);
+                            ctx.who = Some(format!("{} \"{}\"", process_name(pid).unwrap_or_default(), t));
+                        }
                         ctx.out.insert(m);
                     }
                 }
             }
             true.into()
         }
-        let mut ctx = Ctx { mons: &self.monitors, out: HashSet::new(), me: std::process::id() };
+        let fg = unsafe { GetForegroundWindow() };
+        let mut ctx = Ctx { mons: &self.monitors, out: HashSet::new(), me: std::process::id(), fg, who: None };
         unsafe {
             let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut _ as isize));
+        }
+        if ctx.who != self.maxed_by {
+            if let Some(w) = &ctx.who {
+                crate::log!("maximized window: {w}");
+            }
+            self.maxed_by = ctx.who.clone();
         }
         ctx.out
     }

@@ -450,35 +450,45 @@ fn rewrite_modulo(src: &str) -> String {
     out
 }
 
-/// HLSL lets pixel shaders write to their inputs; GLSL doesn't. Give every
-/// fragment input a writable copy with the original name.
+/// HLSL lets pixel shaders write to their inputs; GLSL doesn't. Inputs the
+/// shader assigns to keep their declaration (the name must match the vertex
+/// shader's output for linking) and every other use is renamed to a writable
+/// global copy that `main` initialises.
 fn mutable_inputs(src: &str) -> String {
     let re = regex::Regex::new(r"^\s*in\s+(\w+)\s+(\w+)\s*;").unwrap();
-    // Only inputs the shader actually assigns to need a copy (copying an unused
-    // input would make it "used" and can break linking).
     let written = |name: &str| {
         let pat = format!(r"\b{}\b(\s*\.\s*\w+|\s*\[[^\]]*\])?\s*([-+*/]?=[^=]|\+\+|--)", regex::escape(name));
         regex::Regex::new(&pat).map(|r| r.is_match(src)).unwrap_or(false)
     };
-    let mut names = vec![];
-    let mut out = String::with_capacity(src.len() + 256);
+    let mut inputs: Vec<(String, String)> = vec![];
     for line in src.lines() {
         if let Some(c) = re.captures(line).filter(|c| written(&c[2])) {
-            let (ty, name) = (&c[1], &c[2]);
-            out.push_str(&format!("in {ty} lwx_in_{name};\n{ty} {name};\n#define LWX_HAS_{name} 1\n"));
-            names.push(name.to_string());
-            continue;
+            inputs.push((c[1].to_string(), c[2].to_string()));
         }
-        out.push_str(line);
-        out.push('\n');
     }
-    if names.is_empty() {
-        return out;
+    if inputs.is_empty() {
+        return src.to_string();
+    }
+    let mut out = String::with_capacity(src.len() + 256);
+    for line in src.lines() {
+        if let Some(c) = re.captures(line) {
+            if let Some((ty, name)) = inputs.iter().find(|(_, n)| *n == c[2]) {
+                out.push_str(&format!("in {ty} {name};\n{ty} lwx_w_{name};\n"));
+                continue;
+            }
+        }
+        let mut l = line.to_string();
+        for (_, name) in &inputs {
+            let r = regex::Regex::new(&format!(r"\b{}\b", regex::escape(name))).unwrap();
+            l = r.replace_all(&l, format!("lwx_w_{name}").as_str()).into_owned();
+        }
+        out.push_str(&l);
+        out.push('\n');
     }
     let Some(m) = regex::Regex::new(r"void\s+main\s*\(\s*(void)?\s*\)\s*\{").unwrap().find(&out) else { return out };
     let mut copies = String::from("\n");
-    for n in &names {
-        copies.push_str(&format!("#ifdef LWX_HAS_{n}\n{n} = lwx_in_{n};\n#endif\n"));
+    for (_, n) in &inputs {
+        copies.push_str(&format!("lwx_w_{n} = {n};\n"));
     }
     let end = m.end();
     format!("{}{}{}", &out[..end], copies, &out[end..])
